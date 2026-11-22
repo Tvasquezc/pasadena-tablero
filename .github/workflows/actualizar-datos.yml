@@ -1,0 +1,33 @@
+name: Actualizar datos del tablero
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"   # cada 30 minutos (hora UTC)
+  workflow_dispatch:          # botón "Run workflow" para actualizar a mano
+
+permissions:
+  contents: write
+
+concurrency:
+  group: actualizar-datos
+  cancel-in-progress: true
+
+jobs:
+  actualizar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Leer el Excel desde OneDrive
+        env:
+          PF_EXCEL_LINK: ${{ secrets.PF_EXCEL_LINK }}
+        run: python scripts/actualizar.py
+      - name: Guardar los datos si cambiaron
+        run: |
+          git config user.name "pasadena-bot"
+          git config user.email "pasadena-bot@users.noreply.github.com"
+          git add datos/datos.js datos/datos.json
+          if git diff --cached --quiet; then echo "Sin cambios"; else git commit -m "Actualiza datos del tablero" && git push; fi

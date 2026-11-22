@@ -1,0 +1,7 @@
+datos/_excel_descargado.xlsx
+datos/_lectura.xlsx
+datos/*.tmp
+__pycache__/
+*.pyc
+.venv/
+config.json

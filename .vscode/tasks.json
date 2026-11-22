@@ -1,0 +1,8 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    { "label": "Actualizar datos (una vez)", "type": "shell", "command": "python scripts/actualizar.py", "problemMatcher": [] },
+    { "label": "Actualizar datos (automático)", "type": "shell", "command": "python scripts/actualizar.py --auto", "isBackground": true, "problemMatcher": [] },
+    { "label": "Compartir en la red local", "type": "shell", "command": "python scripts/servidor.py --puerto 8080", "isBackground": true, "problemMatcher": [] }
+  ]
+}
