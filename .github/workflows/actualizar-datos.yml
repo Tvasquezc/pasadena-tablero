@@ -1,20 +1,27 @@
-name: Actualizar datos del tablero
+name: Actualizar y publicar tablero
 
 on:
+  push:
+    branches: [main]
   schedule:
-    - cron: "*/30 * * * *"   # cada 30 minutos (hora UTC)
-  workflow_dispatch:          # botón "Run workflow" para actualizar a mano
+    - cron: "*/30 * * * *"   # cada 30 minutos
+  workflow_dispatch:          # botón para correrlo a mano
 
 permissions:
-  contents: write
+  contents: read
+  pages: write
+  id-token: write
 
 concurrency:
-  group: actualizar-datos
+  group: pages
   cancel-in-progress: true
 
 jobs:
-  actualizar:
+  publicar:
     runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -22,12 +29,18 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements.txt
       - name: Leer el Excel desde OneDrive
+        continue-on-error: true   # si falla, se publican los últimos datos
         env:
           PF_EXCEL_LINK: ${{ secrets.PF_EXCEL_LINK }}
         run: python scripts/actualizar.py
-      - name: Guardar los datos si cambiaron
+      - name: Preparar la página
         run: |
-          git config user.name "pasadena-bot"
-          git config user.email "pasadena-bot@users.noreply.github.com"
-          git add datos/datos.js datos/datos.json
-          if git diff --cached --quiet; then echo "Sin cambios"; else git commit -m "Actualiza datos del tablero" && git push; fi
+          mkdir _sitio
+          cp index.html _sitio/
+          cp -r datos _sitio/
+          rm -f _sitio/datos/_*
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _sitio
+      - id: deploy
+        uses: actions/deploy-pages@v4
