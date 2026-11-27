@@ -219,7 +219,14 @@ function buildTrm(){MT={};const acc={};let tc=0,tu=0;
 const trmOf=m=>MT[m]||GT||(S.trm&&S.trm.v)||S.cfg.trm||4000;
 
 /* ---------- agregados ---------- */
-function inPer(f,per){if(per==='all')return true;return (f||'').slice(0,per.length)===per;}
+let PERIODS=[],PMAP={},EDR=null;
+function inPer(f,per){if(per==='all')return true;const p=PMAP[per];if(!p)return (f||'').slice(0,per.length)===per;f=f||'';return f>=p.ini&&f<=p.fin;}
+function buildPeriods(){PERIODS=[];PMAP={};EDR=null;const d=S.edr;
+  if(d&&d.ok&&d.periodos&&d.periodos.length){EDR={};d.periodos.forEach(p=>{EDR[p.k]=p;if(p.k==='TOTAL')return;
+      const a=p.ini.slice(0,7),b=p.fin.slice(0,7);const lab=a===b?mLabel(a).replace(/^./,c=>c.toUpperCase()):(p.ini.slice(8)*1+' '+MES[+p.ini.slice(5,7)-1]+' – '+(p.fin.slice(8)*1)+' '+MES[+p.fin.slice(5,7)-1]+' '+p.fin.slice(0,4));
+      const o={k:p.k,ini:p.ini,fin:p.fin,label:lab,short:a===b?mShort(a):mShort(a)+'–'+mShort(b)};PERIODS.push(o);PMAP[p.k]=o;});}
+  else{MONTHS.forEach(m=>{const [y,mm]=m.split('-').map(Number);const last=new Date(y,mm,0).getDate();const o={k:m,ini:m+'-01',fin:m+'-'+String(last).padStart(2,'0'),label:mLabel(m).replace(/^./,c=>c.toUpperCase()),short:mShort(m)};PERIODS.push(o);PMAP[m]=o;});}}
+function edrFor(per){if(!EDR)return null;if(per==='all'){if(EDR.TOTAL)return EDR.TOTAL;const t={cop:{},usd:{}};Object.values(EDR).forEach(p=>{['cop','usd'].forEach(c=>Object.keys(p[c]).forEach(k=>{t[c][k]=(t[c][k]||0)+p[c][k];}));});return t;}return EDR[per]||null;}
 function agg(per){
   const A={ventas:P(),vExp:P(),vNac:P(),dif:P(),giro:P(),com:P(),log:{cajas:P(),flete:P(),cultivo:P(),ica:P(),co:P(),aduana:P(),dex:P()},
     flor:P(),otrosC:{},fijos:{},florProv:{},pais:{},vari:{},cli:{},box:{QB:0,EB:0},cajas:0,tallos:0,tallosPag:0,usdLineas:0,pedidos:0,nExp:0};
@@ -254,6 +261,16 @@ function agg(per){
   A.bruta=P();add(A.bruta,A.ingN.c-A.costoV.c,A.ingN.u-A.costoV.u);
   A.oper=P();add(A.oper,A.bruta.c-A.fijosT.c,A.bruta.u-A.fijosT.u);
   A.egr=P();add(A.egr,A.costoV.c+A.fijosT.c,A.costoV.u+A.fijosT.u);
+  A.fromEdr=false;A.florExt=null;A.florAE=null;
+  const E=edrFor(per);
+  if(E){const g=k=>({c:E.cop[k]||0,u:E.usd[k]||0});A.fromEdr=true;
+    A.ventas=g('ingresos');A.giro=g('deduccion');A.dif=P();A.ingN=g('ingreso_neto');
+    A.flor=g('flor');A.florExt=g('flor_ext');A.florAE=g('flor_ae');A.com=g('comision');
+    A.log={cajas:g('c_cajas'),ica:g('c_ica'),co:g('c_co'),aduana:g('c_aduana'),dex:g('c_dex'),flete:g('flete_bog'),cultivo:g('flete_rio')};
+    A.logT=g('exportacion');A.otrosC={};A.otrosT=P();A.costoV=g('costo_venta');A.bruta=g('utilidad_bruta');
+    A.fijos={'Arriendo':g('arriendo'),'Nómina':g('nomina'),'Jornal':g('jornal')};A.fijosT=sum(A.fijos);
+    A.oper=g('utilidad_operativa');A.egr=P();add(A.egr,A.costoV.c+A.fijosT.c,A.costoV.u+A.fijosT.u);}
+  let tc=0,tu=0;S.sales.forEach(s=>{if(s.tipo==='export'&&inPer(s.fecha,per)&&s.usd>0&&s.trm>0){tc+=s.usd*s.trm;tu+=s.usd;}});A.trmP=tu?tc/tu:0;
   return A;
 }
 function monthsAll(){const set=new Set();S.sales.forEach(s=>s.fecha&&set.add(s.fecha.slice(0,7)));S.exps.forEach(x=>x.fecha&&set.add(x.fecha.slice(0,7)));
@@ -342,16 +359,18 @@ const card=(t,sub,body,pill,cls)=>'<section class="card '+(cls||'')+'"><div clas
 function kpi(label,ic,val,sub,delta,sp,cls){return '<section class="card kpi '+(cls||'')+'"><div class="l"><i>'+svg(ic)+'</i>'+label+'</div><div class="v num'+(/^[A-Za-zÁÉÍÓÚ]/.test(val)&&!/^US/.test(val)?' tx':'')+'">'+val+'</div><div class="s">'+(delta||'')+(sub||'')+'</div>'+(sp||'')+'</section>';}
 function delta(cur,prev,inv){if(prev==null||!isFinite(prev)||prev===0)return '';const d=(cur-prev)/Math.abs(prev)*100;if(!isFinite(d))return '';const up=d>=0,good=inv?!up:up;
   return '<span class="d '+(good?'up':'dn')+'" title="frente al mes anterior">'+(up?'▲':'▼')+' '+Math.abs(d).toFixed(0)+'%</span>';}
-const perTxt=()=>S.per==='all'?'Todo el historial':mLabel(S.per);
-const curNote=()=>isU()?'Cifras en dólares: ventas en sus US$ reales; costos en pesos convertidos a la TRM de cada pedido o al promedio del mes.':'Cifras en pesos colombianos (COP).';
+const perTxt=()=>S.per==='all'?'Todo el historial':pLabel(S.per);
+const curNote=()=>(isU()?'Cifras en dólares':'Cifras en pesos colombianos (COP)')+(EDR?' · resultados financieros tomados del EDR':'');
 
 /* ---------- vistas ---------- */
 let MONTHS=[],SERIES=null;
-function series(){if(SERIES)return SERIES;SERIES=MONTHS.map(m=>({m,A:agg(m)}));return SERIES;}
-const lbls=()=>series().map(o=>({s:mShort(o.m)+(MONTHS.length>12?' '+o.m.slice(2,4):''),full:mLabel(o.m)}));
-function prevA(){if(S.per==='all')return null;const pm=mShift(S.per,-1);return MONTHS.indexOf(pm)>=0?agg(pm):null;}
+function series(){if(SERIES)return SERIES;SERIES=PERIODS.map(p=>({m:p.k,A:agg(p.k)}));return SERIES;}
+const lbls=()=>PERIODS.map(p=>({s:p.short,full:p.label}));
+const pLabel=k=>(PMAP[k]&&PMAP[k].label)||k;
+function prevA(){if(S.per==='all')return null;const i=PERIODS.findIndex(p=>p.k===S.per);return i>0?agg(PERIODS[i-1].k):null;}
+const prevLabel=()=>{const i=PERIODS.findIndex(p=>p.k===S.per);return i>0?PERIODS[i-1].label:'';};
 
-const warn='<div class="banner"><b>Nota:</b> las cifras de utilidad son aproximadas. Se calculan con la información del registro (pedidos, compras de flor, costos de exportación y gastos fijos) y pueden diferir de los estados financieros contables.</div>';
+const warn='<div class="banner"><b>Nota:</b> las cifras de utilidad son aproximadas. Corresponden al Estado de Resultados (EDR) del registro y pueden diferir de los estados financieros contables.</div>';
 function vRes(){
   const A=agg(S.per),Pv=prevA(),sr=series();const mg=A.ventas.c?A.oper.c/A.ventas.c:0;
   const sp=f=>sr.map(o=>pick(f(o.A)));
@@ -360,7 +379,7 @@ function vRes(){
     +kpi('Costos y gastos','pie',full(pick(A.egr)),' '+pctS(A.egr.c,A.ventas.c)+' de las ventas',Pv?delta(pick(A.egr),pick(Pv.egr),true):'',spark(sp(a=>a.egr),'#243a57'))
     +kpi('Utilidad operativa','up',full(pick(A.oper)),' margen '+pct1(A.oper.c,A.ventas.c),Pv?delta(pick(A.oper),pick(Pv.oper)):'',spark(sp(a=>a.oper),'#2e7d5e'),A.oper.c<0?'neg':'')
     +kpi('Cajas enviadas','box',intS(A.cajas),' '+intS(A.tallos)+' tallos',Pv?delta(A.cajas,Pv.cajas):'',spark(sr.map(o=>o.A.cajas),'#b8965a'))+'</div>'+warn;
-  h+='<div class="grid g21">'+card('Ventas, costos y utilidad por mes','Barras: ventas y egresos · Línea: utilidad operativa',columnsMonthly(),MONTHS.length+' meses')
+  h+='<div class="grid g21">'+card('Ventas, costos y utilidad por periodo','Barras: ventas y egresos · Línea: utilidad operativa',columnsMonthly(),PERIODS.length+' periodos')
     +card('Hallazgos del periodo',perTxt()+' · calculados sobre tus datos',insights(A,Pv))+'</div>';
   const paises=Object.values(A.pais).sort((a,b)=>pick(b.v)-pick(a.v));
   h+='<div class="grid g2">'+card('Ventas por destino','Participación de cada país en las ventas',donut(paises.map(p=>({label:p.name,v:pick(p.v)})),cmp(pick(A.ventas)),'ventas'))
@@ -374,7 +393,7 @@ function vRes(){
 function columnsMonthly(){const sr=series();
   return columns(lbls(),[{label:'Ventas',col:'#b8965a',vals:sr.map(o=>pick(o.A.ventas))},{label:'Costos y gastos',col:'#e3d6bd',vals:sr.map(o=>pick(o.A.egr))}],{label:'Utilidad operativa',col:'#2e7d5e',vals:sr.map(o=>pick(o.A.oper))},{bw:.72,group:true,h:330});}
 function costItems(A){const it=[];if(pick(A.flor))it.push({label:'Flor',v:pick(A.flor)});
-  const L={cajas:'Cajas de empaque',flete:'Flete a Bogotá',cultivo:'Transporte desde el cultivo',ica:'ICA',co:'Certificado de origen',aduana:'Aduana',dex:'DEX'};
+  const L={cajas:'Costo cajas',flete:'Flete a Bogotá',cultivo:'Flete a Rionegro',ica:'ICA',co:'Certificado de origen',aduana:'Aduana',dex:'DEX'};
   if(pick(A.com))it.push({label:'Comisión de venta',v:pick(A.com)});
   Object.keys(L).forEach(k=>{const v=pick(A.log[k]);if(v)it.push({label:L[k],v});});
   Object.keys(A.otrosC).forEach(k=>it.push({label:k,v:pick(A.otrosC[k])}));
@@ -388,8 +407,8 @@ function insights(A,Pv){const out=[];const add=(cls,ic,html)=>out.push('<div cla
   if(vs.length)add('g','flower','La variedad que más vende es <b>'+esc(vs[0].name)+'</b>, con '+pct1(vs[0].v.u,A.usdLineas)+' del valor y un precio promedio de US$ '+(vs[0].pag?(vs[0].v.u/vs[0].pag).toFixed(2).replace('.',','):'0')+' por tallo.');
   if(A.tallosPag)add('','money','Cada tallo pagado se vendió en promedio a <b>US$ '+(A.usdLineas/A.tallosPag).toFixed(3).replace('.',',')+'</b>; el costo total por tallo enviado fue de <b>'+(A.tallos?unitF(pick(A.egr)/A.tallos):'—')+'</b>.');
   if(A.ventas.c)add(A.oper.c<0?'r':'g',A.oper.c<0?'down':'up','El margen operativo es <b>'+pct1(A.oper.c,A.ventas.c)+'</b>. La flor representa el <b>'+pct1(A.flor.c,A.costoV.c+A.fijosT.c)+'</b> de todos los costos y gastos.');
-  if(S.per==='all'){const sr=series().filter(o=>o.A.ventas.c);if(sr.length>1){const best=sr.slice().sort((a,b)=>b.A.oper.c-a.A.oper.c)[0];add('g','star','El mes con mayor utilidad fue <b>'+mLabel(best.m)+'</b>: '+full(pick(best.A.oper))+' (margen '+pct1(best.A.oper.c,best.A.ventas.c)+').');}}
-  else if(Pv&&Pv.ventas.c){const d=(A.ventas.u-Pv.ventas.u)/Pv.ventas.u*100;add(d>=0?'g':'r',d>=0?'up':'down','Frente a '+mLabel(mShift(S.per,-1))+', las ventas en dólares '+(d>=0?'subieron':'bajaron')+' <b>'+Math.abs(d).toFixed(1).replace('.',',')+'%</b> y las cajas pasaron de '+intS(Pv.cajas)+' a '+intS(A.cajas)+'.');}
+  if(S.per==='all'){const sr=series().filter(o=>o.A.ventas.c);if(sr.length>1){const best=sr.slice().sort((a,b)=>b.A.oper.c-a.A.oper.c)[0];add('g','star','El periodo con mayor utilidad operativa fue <b>'+pLabel(best.m)+'</b>: '+full(pick(best.A.oper))+' (margen '+pct1(best.A.oper.c,best.A.ventas.c)+').');}}
+  else if(Pv&&Pv.ventas.c){const d=(A.ventas.u-Pv.ventas.u)/Pv.ventas.u*100;add(d>=0?'g':'r',d>=0?'up':'down','Frente a '+prevLabel()+', las ventas en dólares '+(d>=0?'subieron':'bajaron')+' <b>'+Math.abs(d).toFixed(1).replace('.',',')+'%</b> y las cajas pasaron de '+intS(Pv.cajas)+' a '+intS(A.cajas)+'.');}
   return '<div class="ins">'+out.join('')+'</div>';}
 
 function vVen(){const A=agg(S.per),Pv=prevA(),sr=series();
@@ -401,7 +420,7 @@ function vVen(){const A=agg(S.per),Pv=prevA(),sr=series();
   const top=Object.values(agg('all').pais).sort((a,b)=>b.v.u-a.v.u).slice(0,5).map(p=>p.name);
   const st=top.map((n,i)=>({label:n,col:PAL[i],vals:sr.map(o=>pick((o.A.pais[n]||{v:P()}).v))}));
   st.push({label:'Otros',col:'#d0c8b8',vals:sr.map(o=>Object.values(o.A.pais).filter(p=>top.indexOf(p.name)<0).reduce((a,p)=>a+pick(p.v),0))});
-  h+='<div class="grid g21">'+card('Ventas por mes y país','Cada barra se divide por destino',columns(lbls(),st.filter(s=>s.vals.some(v=>v>0)),null,{bw:.6}),MONTHS.length+' meses')
+  h+='<div class="grid g21">'+card('Ventas por mes y país','Cada barra se divide por destino',columns(lbls(),st.filter(s=>s.vals.some(v=>v>0)),null,{bw:.6}),PERIODS.length+' periodos')
     +card('Ventas por país',perTxt(),donut(Object.values(A.pais).sort((a,b)=>pick(b.v)-pick(a.v)).map(p=>({label:p.name,v:pick(p.v)})),cmp(pick(A.ventas)),'ventas'))+'</div>';
   const vs=Object.values(A.vari).sort((a,b)=>pick(b.v)-pick(a.v));
   h+='<div class="grid g12">'+card('Tipo de caja','Cajas enviadas por formato',donut([{label:'QB (quarter box)',v:A.box.QB,col:'#b8965a',fmt:intS},{label:'EB (eighth box)',v:A.box.EB,col:'#7fb89e',fmt:intS}],intS(A.box.QB+A.box.EB),'cajas'))
@@ -420,16 +439,17 @@ function vGas(){const A=agg(S.per),Pv=prevA(),sr=series();const tot=pick(A.costo
     +kpi('Gastos fijos','wallet',full(pick(A.fijosT)),' arriendo, nómina y jornal',Pv?delta(pick(A.fijosT),pick(Pv.fijosT),true):'')
     +kpi('Costo por tallo','flower',A.tallos?unitF(tot/A.tallos):'—',' sobre '+intS(A.tallos)+' tallos enviados','')+'</div>';
   const florI=[];const fp=Object.values(A.florProv);let ae=P(),aj=P(),ext=P();
-  fp.forEach(r=>{const k=r.name.toUpperCase();if(k.indexOf('AGROESPERANZA')===0)add(ae,r.v.c,r.v.u);else if(k.indexOf('COSTO DE COMPRA')===0)add(aj,r.v.c,r.v.u);else add(ext,r.v.c,r.v.u);});
+  if(A.fromEdr){ext=A.florExt;ae=A.florAE;aj={c:Math.max(0,A.flor.c-ext.c-ae.c),u:Math.max(0,A.flor.u-ext.u-ae.u)};}
+  else fp.forEach(r=>{const k=r.name.toUpperCase();if(k.indexOf('AGROESPERANZA')===0)add(ae,r.v.c,r.v.u);else if(k.indexOf('COSTO DE COMPRA')===0)add(aj,r.v.c,r.v.u);else add(ext,r.v.c,r.v.u);});
   const varItems=costItems(A).filter(i=>!A.fijos[i.label]);
   const fijItems=Object.keys(A.fijos).map(k=>({label:k,v:pick(A.fijos[k])})).sort((a,b)=>b.v-a.v).map((x,i)=>Object.assign(x,{col:['#2e7d5e','#b8965a','#8a6080','#243a57'][i%4]}));
   h+='<div class="grid g2">'+card('Costos variables vs. costos fijos','Participación sobre el total de costos y gastos',donut([{label:'Costos variables',v:pick(A.costoV),col:'#0d1b2a'},{label:'Costos fijos',v:pick(A.fijosT),col:'#b8965a'}],cmp(tot),'total'))
-    +card('Origen de la flor','Proveedores externos frente a producción propia (AgroEsperanza)',donut([{label:'Proveedores externos',v:pick(ext),col:'#b8965a'},{label:'AgroEsperanza (flor propia)',v:pick(ae),col:'#2e7d5e'},{label:'Costo de pedidos oct–nov (sin detalle de origen)',v:pick(aj),col:'#d0c8b8'}],cmp(pick(A.flor)),'flor'))+'</div>';
+    +card('Origen de la flor','Proveedores externos frente a producción propia (AgroEsperanza)',donut([{label:'Proveedores externos',v:pick(ext),col:'#b8965a'},{label:'AgroEsperanza (flor propia)',v:pick(ae),col:'#2e7d5e'},{label:'Costo de flor sin origen detallado en el EDR',v:pick(aj),col:'#d0c8b8'}],cmp(pick(A.flor)),'flor'))+'</div>';
   h+='<div class="grid g2">'+card('Costos variables','Varían con cada pedido: flor, comisión y logística',donut(varItems,cmp(pick(A.costoV)),'variables'))
     +card('Costos fijos','No dependen del volumen despachado',donut(fijItems,cmp(pick(A.fijosT)),'fijos'))+'</div>';
   const comp=[['Flor',o=>pick(o.flor),'#0d1b2a'],['Comisión',o=>pick(o.com),'#b8965a'],['Logística',o=>pick(o.logT)+pick(o.otrosT),'#243a57'],['Gastos fijos',o=>pick(o.fijosT),'#2e7d5e']];
-  h+='<div class="grid g21">'+card('Costos y gastos por mes','Composición mensual',columns(lbls(),comp.map(c=>({label:c[0],col:c[2],vals:sr.map(o=>c[1](o.A))})),null,{bw:.6}),MONTHS.length+' meses')
-    +card('Costo por tallo enviado','Costos y gastos ÷ tallos, mes a mes',lines(lbls(),[{label:'Costo por tallo',col:'#b8965a',area:true,vals:sr.map(o=>o.A.tallos?(pick(o.A.costoV)+pick(o.A.fijosT))/o.A.tallos:null)},{label:'Venta por tallo',col:'#2e7d5e',vals:sr.map(o=>o.A.tallos?pick(o.A.ventas)/o.A.tallos:null)}],{w:460,h:300,fmt:unitF}))+'</div>';
+  h+='<div class="grid g21">'+card('Costos y gastos por periodo','Composición por periodo del EDR',columns(lbls(),comp.map(c=>({label:c[0],col:c[2],vals:sr.map(o=>c[1](o.A))})),null,{bw:.6}),PERIODS.length+' periodos')
+    +card('Costo por tallo enviado','Costos y gastos ÷ tallos, por periodo',lines(lbls(),[{label:'Costo por tallo',col:'#b8965a',area:true,vals:sr.map(o=>o.A.tallos?(pick(o.A.costoV)+pick(o.A.fijosT))/o.A.tallos:null)},{label:'Venta por tallo',col:'#2e7d5e',vals:sr.map(o=>o.A.tallos?pick(o.A.ventas)/o.A.tallos:null)}],{w:460,h:300,fmt:unitF}))+'</div>';
   const pv=fp.filter(r=>{const k=r.name.toUpperCase();return k.indexOf('COSTO DE COMPRA')!==0;}).sort((a,b)=>pick(b.v)-pick(a.v));
   h+='<div class="grid">'    +card('Proveedores de flor','Por valor comprado · '+pv.length+' proveedores',hbars(pv.slice(0,15).map(r=>({name:r.name,sub:r.n+' registros',v:pick(r.v),val:full(pick(r.v)),v2:pct1(pick(r.v),pick(A.flor))+' de la flor'}))))+'</div>';
   h+='<p class="note">Para octubre y noviembre el registro calcula la flor con el costo de compra de cada pedido y no por remisión; por esa razón ese valor se presenta sin detalle de proveedor.</p>';
@@ -453,12 +473,12 @@ function vFin(){const A=agg(S.per),sr=series(),K=cartera();const V=pick(A.ventas
   let h='<div class="grid g4">'+kpi('Utilidad operativa','up',full(pick(A.oper)),' margen '+pct1(A.oper.c,A.ventas.c),'','',A.oper.c<0?'hero neg':'hero')
     +kpi('Utilidad bruta','money',full(pick(A.bruta)),' margen '+pct1(A.bruta.c,A.ventas.c))
     +kpi('Margen bruto','pie',pct1(A.bruta.c,A.ventas.c),' sobre las ventas del periodo')
-    +kpi('TRM promedio','info','$'+thou(S.per==='all'?GT:trmOf(S.per)),' de los pedidos '+(S.per==='all'?'del historial':'del mes'))+'</div>';
+    +kpi('TRM promedio','info','$'+thou(A.trmP||GT),' ponderada de los pedidos del periodo')+'</div>';
   h+=warn+'<div class="grid g12">'+card('Estado de resultados',perTxt(),edr)+card('De ingresos a utilidad','Cascada del periodo',waterfall(steps))+'</div>';
-  h+='<div class="grid g2">'+card('Márgenes por mes','Bruto y operativo sobre ventas',lines(lbls(),[{label:'Margen bruto',col:'#b8965a',vals:sr.map(o=>o.A.ventas.c?o.A.bruta.c/o.A.ventas.c*100:null)},{label:'Margen operativo',col:'#2e7d5e',vals:sr.map(o=>o.A.ventas.c?o.A.oper.c/o.A.ventas.c*100:null)}],{w:560,zero:true,fmt:v=>v.toFixed(1).replace('.',',')+'%'}))
-    +card('TRM de los pedidos','Promedio ponderado por mes',lines(lbls(),[{label:'TRM',col:'#0d1b2a',area:true,vals:MONTHS.map(m=>MT[m]||null)}],{w:560,fmt:v=>'$'+thou(v)}))+'</div>';
-  h+='<div class="grid">'+card('Resultado mes a mes','Ventas, costo de venta, gastos fijos y utilidad','<div class="tb-s"><table class="tb"><thead><tr><th>Mes</th><th>Ventas</th><th>Costo de venta</th><th>Gastos fijos</th><th>Utilidad</th><th>Margen</th></tr></thead><tbody>'
-    +sr.slice().reverse().map(o=>'<tr><td><b>'+mLabel(o.m)+'</b></td><td class="num">'+full(pick(o.A.ventas))+'</td><td class="num">'+full(pick(o.A.costoV))+'</td><td class="num">'+full(pick(o.A.fijosT))+'</td><td class="num'+(o.A.oper.c<0?' neg':'')+'">'+full(pick(o.A.oper))+'</td><td class="num">'+pct1(o.A.oper.c,o.A.ventas.c)+'</td></tr>').join('')+'</tbody></table></div>','','')+'</div>';
+  h+='<div class="grid g2">'+card('Márgenes por periodo','Bruto y operativo sobre ventas',lines(lbls(),[{label:'Margen bruto',col:'#b8965a',vals:sr.map(o=>o.A.ventas.c?o.A.bruta.c/o.A.ventas.c*100:null)},{label:'Margen operativo',col:'#2e7d5e',vals:sr.map(o=>o.A.ventas.c?o.A.oper.c/o.A.ventas.c*100:null)}],{w:560,zero:true,fmt:v=>v.toFixed(1).replace('.',',')+'%'}))
+    +card('TRM de los pedidos','Promedio ponderado por periodo',lines(lbls(),[{label:'TRM',col:'#0d1b2a',area:true,vals:series().map(o=>o.A.trmP||null)}],{w:560,fmt:v=>'$'+thou(v)}))+'</div>';
+  h+='<div class="grid">'+card('Resultado por periodo','Ventas, costo de venta, gastos fijos y utilidad','<div class="tb-s"><table class="tb"><thead><tr><th>Periodo</th><th>Ventas</th><th>Costo de venta</th><th>Gastos fijos</th><th>Utilidad</th><th>Margen</th></tr></thead><tbody>'
+    +sr.slice().reverse().map(o=>'<tr><td><b>'+esc(pLabel(o.m))+'</b></td><td class="num">'+full(pick(o.A.ventas))+'</td><td class="num">'+full(pick(o.A.costoV))+'</td><td class="num">'+full(pick(o.A.fijosT))+'</td><td class="num'+(o.A.oper.c<0?' neg':'')+'">'+full(pick(o.A.oper))+'</td><td class="num">'+pct1(o.A.oper.c,o.A.ventas.c)+'</td></tr>').join('')+'</tbody></table></div>','','')+'</div>';
   return h;}
 
 function vMap(){const A=agg(S.per);const ps=Object.values(A.pais);
@@ -534,9 +554,9 @@ function vCar(){const R=carAgg(S.per);
 
 const VIEWS={res:vRes,ven:vVen,gas:vGas,fin:vFin,car:vCar,map:vMap};
 function nav(){$('#nav').innerHTML=TABS.map(t=>'<button class="tab" role="tab" type="button" data-tab="'+t[0]+'" aria-selected="'+(S.tab===t[0])+'">'+svg(t[0])+t[3]+'</button>').join('');}
-function perSel(){const sel=$('#per');const cur=S.per;let h='<option value="all">Todo el historial</option>';const ys={};MONTHS.slice().reverse().forEach(m=>{(ys[m.slice(0,4)]=ys[m.slice(0,4)]||[]).push(m);});
-  Object.keys(ys).sort().reverse().forEach(y=>{h+='<optgroup label="'+y+'">'+ys[y].map(m=>'<option value="'+m+'">'+MESL[+m.slice(5,7)-1].replace(/^./,c=>c.toUpperCase())+' '+y+'</option>').join('')+'</optgroup>';});
-  sel.innerHTML=h;sel.value=MONTHS.indexOf(cur)>=0?cur:'all';S.per=sel.value;}
+function perSel(){const sel=$('#per');const cur=S.per;let h='<option value="all">Todo el historial</option>';
+  PERIODS.slice().reverse().forEach(p=>{h+='<option value="'+p.k+'">'+esc(p.label)+'</option>';});
+  sel.innerHTML=h;sel.value=PMAP[cur]?cur:'all';S.per=sel.value;}
 function render(){nav();
   document.querySelectorAll('[data-cur]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.cur===S.cur?'true':'false'));
   const T=TABS.find(t=>t[0]===S.tab);
@@ -568,7 +588,7 @@ async function fetchTrm(){try{const ac=new AbortController();const tm=setTimeout
   const r=await fetch('https://www.datos.gov.co/resource/32sa-8pi3.json?$limit=1&$order=vigenciadesde%20DESC',{signal:ac.signal});clearTimeout(tm);const j=await r.json();const v=parseFloat(j&&j[0]&&j[0].valor);
   if(v>0){S.trm={v,fecha:String(j[0].vigenciadesde||'').slice(0,10),src:'Superfinanciera'};store.set('hx-trm',JSON.stringify(S.trm));render();}}catch(e){}}
 function loadData(d){if(!d||!Array.isArray(d.sales))return;S.sales=d.sales;S.exps=d.expenses||[];S.cfg=d.cfg||{};S.gen=d.generado||'';S.fuente=d.fuente||'';S.ready=true;S.err=false;
-  buildTrm();MONTHS=monthsAll();reset();perSel();render();setTimeout(()=>{const l=$('#loading');if(l)l.classList.add('out');},350);}
+  S.edr=d.edr||null;buildTrm();MONTHS=monthsAll();buildPeriods();reset();perSel();render();setTimeout(()=>{const l=$('#loading');if(l)l.classList.add('out');},350);}
 function genTxt(){if(!S.gen)return '';const d=new Date(S.gen);if(isNaN(d))return S.gen;return d.getDate()+' '+MES[d.getMonth()]+' · '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');}
 function poll(){const sc=document.createElement('script');sc.src='datos/datos.js?t='+Date.now();
   sc.onload=()=>{const d=window.PF_DATA;if(d&&d.generado!==S.gen)loadData(d);sc.remove();};sc.onerror=()=>sc.remove();document.head.appendChild(sc);}

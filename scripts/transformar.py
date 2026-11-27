@@ -143,5 +143,59 @@ def transformar(ruta):
                 if adj > max(50000, 0.01 * target):
                     exps.append(gasto('p%d' % (i + 1), fd, 'Costo de compra de flor de los pedidos', 'Material vegetal',
                                       'Costo de compra de los pedidos del periodo %d no cubierto por remisiones' % (i + 1), adj))
-    return dict(generado=hoy.strftime('%Y-%m-%dT%H:%M:%S'), sales=sales, expenses=exps,
+    edr = leer_edr(e)
+    return dict(generado=hoy.strftime('%Y-%m-%dT%H:%M:%S'), sales=sales, expenses=exps, edr=edr,
                 cfg=dict(comisionPct=5), resumen=dict(pedidos=len(sales), gastos=len(exps), periodos=len(per)))
+
+
+EDR_FILAS = [
+    ('exportaciones', 'EXPORTACIONES'), ('despachos', 'DESPACHOS'), ('cajas', 'CAJAS'), ('tallos', 'TALLOS'),
+    ('ingresos', 'INGRESOS BRUTO'), ('deduccion', 'DEDUCCION POR GIRO'), ('ingreso_neto', 'INGRESO USD'),
+    ('costo_venta', 'COSTO DE VENTA'), ('flor', 'COSTOS FLOR'), ('flor_ext', 'COSTO FLOR EXT'), ('flor_ae', 'COSTO FLOR AE'),
+    ('comision', 'COMISION DE VENTA'), ('exportacion', 'COSTO DE EXPORTACION'), ('c_cajas', 'COSTO CAJAS'),
+    ('c_ica', 'COSTO ICA'), ('c_co', 'COSTO C.O'), ('c_aduana', 'COSTO DUANA'), ('c_dex', 'COSTO DEX'),
+    ('flete_bog', 'COSTO FLETE A BOG'), ('flete_rio', 'COSTO FLETE A RIO'), ('utilidad_bruta', 'UTILIDAD BRUTA'),
+    ('arriendo', 'ARRIENDO'), ('nomina', 'NOMINA'), ('jornal', 'JORNAL'), ('utilidad_operativa', 'UTILIDAD OPERATIVA'),
+    ('impuestos', 'IMPUESTOS'), ('uodi', 'UODI'),
+]
+
+
+def _norm(t):
+    import unicodedata
+    t = unicodedata.normalize('NFD', str(t)).encode('ascii', 'ignore').decode()
+    return ' '.join(t.upper().split())
+
+
+def leer_edr(ws):
+    """Lee el Estado de Resultados tal como está en la hoja EDR (COP en la columna del periodo y USD en la siguiente)."""
+    filas = {}
+    for r in range(1, 150):
+        v = ws.cell(r, 2).value
+        if not isinstance(v, str):
+            continue
+        n = _norm(v)
+        for k, etq in EDR_FILAS:
+            if k not in filas and (n == etq or n == etq + ' USD' or n == etq + ' COP'):
+                filas[k] = r
+                break
+    pos = _buscar(ws, 'DESDE')
+    rd, cd = pos if pos else (3, 2)
+    periodos = []
+    ultimo_fin = None
+    for c in range(cd + 1, 120):
+        a, b = ws.cell(rd, c).value, ws.cell(rd + 1, c).value
+        if not (isinstance(a, datetime.datetime) and isinstance(b, datetime.datetime)):
+            continue
+        es_total = ultimo_fin is not None and a <= ultimo_fin
+        cop, usd = {}, {}
+        for k, r in filas.items():
+            v1, v2 = ws.cell(r, c).value, ws.cell(r, c + 1).value
+            cop[k] = float(v1) if isinstance(v1, (int, float)) else 0.0
+            usd[k] = float(v2) if isinstance(v2, (int, float)) else 0.0
+        periodos.append(dict(k='TOTAL' if es_total else 'P%d' % (len([p for p in periodos if p['k'] != 'TOTAL']) + 1),
+                             ini=_iso(a), fin=_iso(b), cop=cop, usd=usd))
+        if not es_total:
+            ultimo_fin = b
+    faltan = [etq for k, etq in EDR_FILAS if k not in filas]
+    con_datos = any(p['cop'].get('ingresos') for p in periodos)
+    return dict(periodos=periodos, faltan=faltan, ok=bool(periodos) and con_datos)
