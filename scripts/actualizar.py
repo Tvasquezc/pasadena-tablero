@@ -44,8 +44,25 @@ def _get(url):
         return r.read(), r.geturl()
 
 
+def _google(link):
+    import re
+    m = re.search(r'docs\.google\.com/spreadsheets/d/([\w-]+)', link)
+    if m:
+        return 'https://docs.google.com/spreadsheets/d/%s/export?format=xlsx' % m.group(1)
+    m = re.search(r'drive\.google\.com/(?:file/d/|open\?id=|uc\?id=)([\w-]+)', link)
+    if m:
+        return 'https://drive.google.com/uc?export=download&id=%s' % m.group(1)
+    return None
+
+
 def descargar(link):
-    """Prueba varias formas de descargar un enlace compartido de OneDrive."""
+    """Descarga el Excel desde un enlace de Google Drive / Google Sheets o de OneDrive."""
+    g = _google(link)
+    if g:
+        data, _ = _get(g)
+        if data[:2] == b'PK':
+            return data
+        raise RuntimeError('Google Drive no entregó el archivo. Compártelo como "Cualquier persona con el enlace: Lector".')
     intentos = []
     token = 'u!' + base64.urlsafe_b64encode(link.encode()).decode().rstrip('=')
     intentos.append('https://api.onedrive.com/v1.0/shares/%s/root/content' % token)

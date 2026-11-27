@@ -574,6 +574,7 @@ function poll(){const sc=document.createElement('script');sc.src='datos/datos.js
   sc.onload=()=>{const d=window.PF_DATA;if(d&&d.generado!==S.gen)loadData(d);sc.remove();};sc.onerror=()=>sc.remove();document.head.appendChild(sc);}
 function boot(){render();fetchTrm();
   if(window.PF_DATA)loadData(window.PF_DATA);else{S.ready=true;S.err=true;$('#loading').classList.add('out');render();}
+  poll();
   setInterval(poll,(window.PF_REFRESCO_MIN||5)*60000);}
 boot();
 })();

@@ -94,6 +94,16 @@ Se usa **GitHub** (gratis). La página queda publicada y GitHub lee el Excel cad
 5. Activa la página: *Settings → Pages → Source: Deploy from a branch → Branch: `main` / `(root)` → Save*. En uno o dos minutos aparece la dirección, por ejemplo `https://tuusuario.github.io/pasadena-tablero/`. **Ese es el enlace para compartir.**
 6. Revisa la actualización automática: pestaña *Actions → “Actualizar datos del tablero” → Run workflow*. Debe terminar en verde. Desde ahí corre sola cada 30 minutos.
 
+### C. Mantener GitHub Pages al día cuando cambia el Excel (recomendado)
+GitHub no siempre puede descargar un enlace de OneDrive personal, porque Microsoft exige iniciar sesión. La forma confiable es que **tu computador** publique los cambios:
+1. Verifica que el Excel esté sincronizado en tu carpeta de OneDrive del computador.
+2. Doble clic en **`publicar_automatico.bat`**. Revisa el Excel cada 10 minutos y, cuando cambia, regenera los datos y los sube a GitHub. La página se actualiza 1 o 2 minutos después.
+3. Para que arranque solo al prender el computador: `Win + R` → escribe `shell:startup` → Enter, y pega ahí un **acceso directo** a `publicar_automatico.bat`.
+
+Necesita Git, que ya viene con GitHub Desktop. Para publicar una vez a mano: `python scripts/publicar.py --ya`.
+
+**Alternativa sin depender del computador:** sube el Excel a **Google Drive**, compártelo como *"Cualquier persona con el enlace: Lector"* y pon ese enlace en el secreto `PF_EXCEL_LINK`. GitHub sí puede descargar de Google Drive. La condición es que el archivo se edite en Google Drive y no en OneDrive.
+
 > **Importante sobre privacidad:** en GitHub Pages la página es pública. Cualquiera que tenga el enlace ve las cifras, aunque no aparezca en buscadores. Si necesitas que solo entren personas autorizadas, publica la misma carpeta en **Cloudflare Pages** y activa **Cloudflare Access**. Es gratis hasta 50 usuarios: cada persona entra con un código que llega a su correo y tú decides qué correos tienen acceso.
 
 ---
